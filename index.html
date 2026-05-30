@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>ヒメボタル 発光シミュレータ</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Noto+Serif+JP:wght@300;400&family=Space+Mono:wght@400&display=swap');
+
+  :root {
+    /* sRGB fallback */
+    --gold: #FFD04A;
+    --gold-dim: #B8922A;
+    --gold-glow: rgba(255, 208, 74, 0.85);
+    --blue-green: #4DFFCC;
+    --bg: #050A06;
+    --panel: rgba(12, 22, 14, 0.92);
+    --text: rgba(255,240,180,0.85);
+    --muted: rgba(255,240,180,0.4);
+    --border: rgba(255,208,74,0.15);
+  }
+
+  /* HDR / Display P3 — iPhone XS以降 Super Retina XDR */
+  @supports (color: color(display-p3 1 1 1)) {
+    :root {
+      --gold: color(display-p3 1.0 0.82 0.18);
+      --gold-dim: color(display-p3 0.72 0.46 0.1);
+      --gold-glow: color(display-p3 1.0 0.82 0.18 / 0.9);
+      --blue-green: color(display-p3 0.18 1.0 0.78);
+    }
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+  html, body {
+    width: 100%; height: 100%;
+    background: #000;
+    font-family: 'Noto Serif JP', serif;
+    color: var(--text);
+    overflow: hidden;
+    touch-action: manipulation;
+  }
+
+  /* ===== SCENE ===== */
+  #scene {
+    position: fixed; inset: 0;
+    background: #000;
+    overflow: hidden;
+  }
+
+  #stars { display: none; }
+
+  #forest, #ground { display: none; }
+
+  /* Ground */
+  #ground {
+    position: absolute; bottom: 0; left: 0; right: 0; height: 8%;
+    background: linear-gradient(to top, #030d03, transparent);
+    pointer-events: none;
+  }
+
+  /* ===== FIREFLIES ===== */
+  .firefly {
+    position: absolute;
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: var(--gold);
+    box-shadow: 0 0 6px 3px var(--gold-glow), 0 0 20px 8px rgba(255,208,74,0.3), 0 0 40px 16px rgba(255,208,74,0.12);
+    transform: translate(-50%, -50%);
+    opacity: 0;
+    pointer-events: none;
+    will-change: transform, opacity;
+  }
+
+  .firefly.blue-green {
+    background: var(--blue-green);
+    box-shadow: 0 0 6px 3px rgba(77,255,204,0.9), 0 0 20px 8px rgba(77,255,204,0.3);
+  }
+
+  @supports (color: color(display-p3 1 1 1)) {
+    .firefly {
+      box-shadow:
+        0 0 6px 3px color(display-p3 1.0 0.82 0.18 / 0.9),
+        0 0 22px 10px color(display-p3 1.0 0.82 0.18 / 0.35),
+        0 0 55px 24px color(display-p3 1.0 0.82 0.18 / 0.15);
+    }
+    .firefly.blue-green {
+      box-shadow:
+        0 0 6px 3px color(display-p3 0.18 1.0 0.78 / 0.95),
+        0 0 22px 10px color(display-p3 0.18 1.0 0.78 / 0.35),
+        0 0 55px 24px color(display-p3 0.18 1.0 0.78 / 0.15);
+    }
+  }
+
+  /* ===== UI PANEL ===== */
+  #ui {
+    position: fixed;
+    bottom: 0; left: 0; right: 0;
+    background: var(--panel);
+    border-top: 1px solid var(--border);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    padding: 16px 20px 32px;
+    z-index: 100;
+  }
+
+  #ui-title {
+    font-size: 11px;
+    letter-spacing: 0.25em;
+    text-transform: uppercase;
+    color: var(--muted);
+    font-family: 'Space Mono', monospace;
+    margin-bottom: 14px;
+  }
+
+  /* Mode buttons */
+  #mode-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+
+  .mode-btn {
+    background: rgba(255,208,74,0.06);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--muted);
+    font-family: 'Noto Serif JP', serif;
+    font-size: 11px;
+    padding: 9px 4px;
+    cursor: pointer;
+    transition: all 0.2s;
+    text-align: center;
+    line-height: 1.4;
+  }
+
+  .mode-btn.active {
+    background: rgba(255,208,74,0.15);
+    border-color: rgba(255,208,74,0.5);
+    color: var(--gold);
+  }
+
+  .mode-btn .btn-icon { font-size: 15px; display: block; margin-bottom: 2px; }
+
+  /* Sliders */
+  .ctrl-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+
+  .ctrl-label {
+    font-family: 'Space Mono', monospace;
+    font-size: 10px;
+    color: var(--muted);
+    width: 68px;
+    flex-shrink: 0;
+  }
+
+  input[type=range] {
+    -webkit-appearance: none;
+    flex: 1;
+    height: 2px;
+    background: rgba(255,208,74,0.2);
+    border-radius: 2px;
+    outline: none;
+  }
+
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 16px; height: 16px;
+    background: var(--gold);
+    border-radius: 50%;
+    box-shadow: 0 0 8px 3px rgba(255,208,74,0.5);
+  }
+
+  .ctrl-val {
+    font-family: 'Space Mono', monospace;
+    font-size: 10px;
+    color: var(--gold);
+    width: 32px;
+    text-align: right;
+    flex-shrink: 0;
+  }
+
+  /* Respond button */
+  #respond-btn {
+    width: 100%;
+    margin-top: 10px;
+    padding: 13px;
+    background: rgba(255,208,74,0.1);
+    border: 1px solid rgba(255,208,74,0.4);
+    border-radius: 10px;
+    color: var(--gold);
+    font-family: 'Noto Serif JP', serif;
+    font-size: 14px;
+    cursor: pointer;
+    transition: all 0.15s;
+    letter-spacing: 0.1em;
+  }
+
+  #respond-btn:active {
+    background: rgba(255,208,74,0.25);
+    transform: scale(0.98);
+  }
+
+  /* Info badge */
+  #info-badge {
+    position: fixed;
+    top: 16px; right: 16px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 12px;
+    font-family: 'Space Mono', monospace;
+    font-size: 9px;
+    color: var(--muted);
+    line-height: 1.7;
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    z-index: 100;
+    max-width: 160px;
+  }
+
+  #info-badge span { color: var(--gold); }
+
+  /* Flash counter */
+  #counter {
+    position: fixed;
+    top: 16px; left: 16px;
+    font-family: 'Space Mono', monospace;
+    font-size: 10px;
+    color: var(--muted);
+    z-index: 100;
+    line-height: 1.8;
+  }
+
+  #counter .cnt-num { color: var(--gold); font-size: 22px; display: block; }
+
+  /* Fullscreen toggle button */
+  #fullscreen-btn {
+    position: fixed;
+    top: 16px; left: 50%; transform: translateX(-50%);
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    color: var(--muted);
+    font-family: 'Space Mono', monospace;
+    font-size: 10px;
+    padding: 6px 14px;
+    cursor: pointer;
+    z-index: 100;
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    transition: all 0.2s;
+    letter-spacing: 0.08em;
+    white-space: nowrap;
+  }
+  #fullscreen-btn:active { background: rgba(255,208,74,0.15); color: var(--gold); }
+
+  /* Fullscreen mode: hide all UI */
+  body.fullscreen #ui,
+  body.fullscreen #info-badge,
+  body.fullscreen #counter {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.4s ease;
+  }
+  body.fullscreen #fullscreen-btn {
+    opacity: 0.25;
+    color: var(--muted);
+  }
+  body.fullscreen #fullscreen-btn:active { opacity: 1; }
+
+  /* tap-to-flash in fullscreen */
+  body.fullscreen #scene {
+    cursor: pointer;
+  }
+
+  /* Screen flash overlay */
+  #screen-flash {
+    position: fixed; inset: 0;
+    background: var(--gold);
+    opacity: 0;
+    pointer-events: none;
+    z-index: 50;
+    mix-blend-mode: screen;
+  }
+</style>
+</head>
+<body>
+
+<div id="scene">
+  <canvas id="stars"></canvas>
+  <div id="forest"></div>
+  <div id="ground"></div>
+</div>
+
+<div id="screen-flash"></div>
+
+<button id="fullscreen-btn" onclick="toggleFullscreen()">全画面 ▸</button>
+
+<div id="counter">
+  <span class="cnt-num" id="flash-count">0</span>
+  発光回数
+</div>
+
+<div id="info-badge">
+  <span>ヒメボタル</span><br>
+  Luciola parvula<br>
+  発光色: <span>570–590nm</span><br>
+  黄金色フラッシュ<br>
+  間隔: <span>0.7–1.0s</span>
+</div>
+
+<div id="ui">
+  <div id="ui-title">姫螢 発光シミュレータ</div>
+
+  <div id="mode-row">
+    <button class="mode-btn active" data-mode="male" onclick="setMode('male')">
+      <span class="btn-icon">♂</span>オス飛翔
+    </button>
+    <button class="mode-btn" data-mode="female" onclick="setMode('female')">
+      <span class="btn-icon">♀</span>メス応答
+    </button>
+    <button class="mode-btn" data-mode="sync" onclick="setMode('sync')">
+      <span class="btn-icon">✦</span>同期群れ
+    </button>
+  </div>
+
+  <div class="ctrl-row">
+    <div class="ctrl-label">個体数</div>
+    <input type="range" id="count-slider" min="1" max="30" value="8"
+      oninput="updateCount(this.value)">
+    <div class="ctrl-val" id="count-val">8</div>
+  </div>
+
+  <div class="ctrl-row">
+    <div class="ctrl-label">間隔 (s)</div>
+    <input type="range" id="interval-slider" min="4" max="20" value="8"
+      oninput="updateInterval(this.value)">
+    <div class="ctrl-val" id="interval-val">0.8s</div>
+  </div>
+
+  <div class="ctrl-row">
+    <div class="ctrl-label">輝度</div>
+    <input type="range" id="bright-slider" min="3" max="12" value="6"
+      oninput="updateBright(this.value)">
+    <div class="ctrl-val" id="bright-val">×1.0</div>
+  </div>
+
+  <button id="respond-btn" onclick="manualFlash()">
+    ✦ 手動発光（誘引シグナル）
+  </button>
+</div>
+
+<script>
+// ===== FULLSCREEN =====
+let isFullscreen = false;
+function toggleFullscreen(){
+  isFullscreen = !isFullscreen;
+  const btn = document.getElementById('fullscreen-btn');
+  if(isFullscreen){
+    document.body.classList.add('fullscreen');
+    btn.textContent = '◂ 戻る';
+    // scene tap → manual flash
+    document.getElementById('scene').addEventListener('click', manualFlash);
+  } else {
+    document.body.classList.remove('fullscreen');
+    btn.textContent = '全画面 ▸';
+    document.getElementById('scene').removeEventListener('click', manualFlash);
+  }
+}
+
+// ===== STARS =====
+(function(){
+  const c = document.getElementById('stars');
+  const ctx = c.getContext('2d');
+  c.width = window.innerWidth;
+  c.height = window.innerHeight * 0.6;
+  for(let i=0;i<120;i++){
+    const x = Math.random()*c.width;
+    const y = Math.random()*c.height;
+    const r = Math.random()*0.8+0.2;
+    const a = Math.random()*0.6+0.1;
+    ctx.beginPath();
+    ctx.arc(x,y,r,0,Math.PI*2);
+    ctx.fillStyle = `rgba(255,255,220,${a})`;
+    ctx.fill();
+  }
+})();
+
+// ===== STATE =====
+let mode = 'male';
+let count = 8;
+let intervalTicks = 8; // x100ms → 800ms base
+let brightness = 6;
+let flashCount = 0;
+let fireflies = [];
+let syncPhase = 0;
+let animFrame;
+
+// ===== PARAMS =====
+const SCENE_W = () => window.innerWidth;
+const SCENE_H = () => window.innerHeight;
+const FLY_ZONE_TOP = 0.15;
+const FLY_ZONE_BOT = 0.72;
+
+function randRange(a,b){ return a + Math.random()*(b-a); }
+
+// ===== FIREFLY CLASS =====
+class Firefly {
+  constructor(idx, total) {
+    this.el = document.createElement('div');
+    this.el.className = 'firefly';
+    document.getElementById('scene').appendChild(this.el);
+    this.reset(idx, total);
+    this.phaseOffset = idx * (1000 / total); // distribute phases
+    this.nextFlash = Date.now() + this.phaseOffset + randRange(0, 400);
+    this.isBlueGreen = false;
+  }
+
+  reset(idx, total) {
+    const sw = SCENE_W(), sh = SCENE_H();
+    this.x = randRange(0.05, 0.95) * sw;
+    this.y = randRange(FLY_ZONE_TOP, FLY_ZONE_BOT) * sh;
+    this.vx = (Math.random()-0.5)*0.4;
+    this.vy = (Math.random()-0.5)*0.2;
+    this.flashDur = 0;
+    this.opacity = 0;
+    this.drifting = true;
+  }
+
+  startFlash(dur, blueGreen) {
+    this.flashDur = dur || 220;
+    this.flashStart = Date.now();
+    this.isBlueGreen = blueGreen || false;
+    if(this.isBlueGreen){
+      this.el.classList.add('blue-green');
+    } else {
+      this.el.classList.remove('blue-green');
+    }
+    flashCount++;
+    document.getElementById('flash-count').textContent = flashCount;
+  }
+
+  update(now, interval) {
+    // movement
+    if(mode !== 'female'){
+      this.x += this.vx + Math.sin(now*0.0008 + this.phaseOffset)*0.15;
+      this.y += this.vy + Math.cos(now*0.0006 + this.phaseOffset)*0.1;
+      // wrap
+      const sw = SCENE_W(), sh = SCENE_H();
+      if(this.x < 0) this.x = sw;
+      if(this.x > sw) this.x = 0;
+      if(this.y < FLY_ZONE_TOP*sh) this.vy = Math.abs(this.vy);
+      if(this.y > FLY_ZONE_BOT*sh) this.vy = -Math.abs(this.vy);
+    }
+
+    // flash timing
+    const baseInterval = interval; // ms
+    if(mode === 'sync'){
+      // synchronize: check global phase
+      const period = baseInterval + 100;
+      const t = (now % period) / period;
+      if(t < 0.25 && this.nextFlash < now){
+        this.startFlash(200);
+        this.nextFlash = now + period - (t*period) + randRange(-50,50);
+      }
+    } else {
+      if(now > this.nextFlash && this.flashDur === 0){
+        const bg = Math.random() < 0.04; // 4% chance blue-green special
+        this.startFlash(bg ? 2200 : 200, bg);
+        this.nextFlash = now + baseInterval + randRange(-100, 150);
+      }
+    }
+
+    // opacity
+    if(this.flashDur > 0){
+      const elapsed = now - this.flashStart;
+      const frac = elapsed / this.flashDur;
+      if(frac < 0.15){ this.opacity = frac/0.15; }
+      else if(frac < 0.75){ this.opacity = 1; }
+      else if(frac < 1){ this.opacity = 1 - (frac-0.75)/0.25; }
+      else { this.opacity = 0; this.flashDur = 0; }
+    } else {
+      this.opacity = 0;
+    }
+
+    // female: stays still, responds only
+    if(mode === 'female'){
+      this.vx = 0; this.vy = 0;
+    }
+
+    // apply
+    const bright = brightness / 6.0;
+    const op = this.opacity * Math.min(bright, 1.5);
+    this.el.style.opacity = op;
+    this.el.style.left = this.x + 'px';
+    this.el.style.top = this.y + 'px';
+
+    // glow scale
+    const scale = 1 + this.opacity * (bright - 1) * 0.5;
+    this.el.style.transform = `translate(-50%,-50%) scale(${scale})`;
+  }
+
+  remove(){
+    this.el.remove();
+  }
+}
+
+// ===== BUILD / REBUILD =====
+function buildFireflies() {
+  fireflies.forEach(f => f.remove());
+  fireflies = [];
+  for(let i=0;i<count;i++){
+    fireflies.push(new Firefly(i, count));
+  }
+}
+
+// ===== LOOP =====
+function loop() {
+  const now = Date.now();
+  const intervalMs = intervalTicks * 100;
+  fireflies.forEach(f => f.update(now, intervalMs));
+  animFrame = requestAnimationFrame(loop);
+}
+
+// ===== CONTROLS =====
+function setMode(m){
+  mode = m;
+  document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+  document.querySelector(`[data-mode="${m}"]`).classList.add('active');
+
+  if(m === 'female'){
+    // females: static positions, lower on vegetation
+    fireflies.forEach(f => {
+      f.x = randRange(0.05,0.95) * SCENE_W();
+      f.y = randRange(0.55,0.70) * SCENE_H();
+      f.vx = 0; f.vy = 0;
+    });
+  }
+}
+
+function updateCount(v){
+  count = parseInt(v);
+  document.getElementById('count-val').textContent = v;
+  buildFireflies();
+}
+
+function updateInterval(v){
+  intervalTicks = parseInt(v);
+  const sec = (intervalTicks * 100 / 1000).toFixed(1);
+  document.getElementById('interval-val').textContent = sec + 's';
+}
+
+function updateBright(v){
+  brightness = parseInt(v);
+  const mult = (brightness / 6).toFixed(1);
+  document.getElementById('bright-val').textContent = '×' + mult;
+}
+
+// ===== MANUAL FLASH (誘引) =====
+function manualFlash(){
+  // screen flash
+  const sf = document.getElementById('screen-flash');
+  sf.style.transition = 'none';
+  sf.style.opacity = '0.12';
+  setTimeout(()=>{
+    sf.style.transition = 'opacity 0.4s ease';
+    sf.style.opacity = '0';
+  }, 180);
+
+  // trigger all fireflies to respond with slight delay variation
+  fireflies.forEach((f, i) => {
+    setTimeout(()=>{
+      f.startFlash(200);
+      f.nextFlash = Date.now() + intervalTicks*100 + randRange(0, 200);
+    }, i * 30 + randRange(0, 80));
+  });
+}
+
+// ===== INIT =====
+buildFireflies();
+loop();
+
+// resize
+window.addEventListener('resize', ()=>{
+  const c = document.getElementById('stars');
+  c.width = window.innerWidth;
+});
+</script>
+</body>
+</html>
